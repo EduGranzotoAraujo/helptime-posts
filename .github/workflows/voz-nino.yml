@@ -1,0 +1,52 @@
+name: Voz do Nino
+
+# Gera a voz do Nino (Google Cloud Text-to-Speech) com o segredo GOOGLE_TTS_API_KEY.
+on:
+  push:
+    branches: [Production]
+    paths: ['voz/pedidos/**']
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'amostras = gera vozes de exemplo; pedidos = processa voz/pedidos'
+        type: choice
+        options: [amostras, pedidos]
+        default: amostras
+
+permissions:
+  contents: write
+
+concurrency:
+  group: voz-nino
+  cancel-in-progress: false
+
+jobs:
+  voz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: Production
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Gerar voz
+        id: voz
+        continue-on-error: true
+        env:
+          GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
+          MODO: ${{ github.event.inputs.modo || 'pedidos' }}
+        run: node scripts/voz-nino.mjs
+      - name: Salvar no repositório
+        if: always()
+        run: |
+          git config user.name "helptime-bot"
+          git config user.email "helptime-bot@users.noreply.github.com"
+          git add voz
+          if git diff --cached --quiet; then echo "Nada novo."; exit 0; fi
+          git commit -m "Voz do Nino gerada"
+          for i in 1 2 3; do git pull --rebase -q origin Production && git push -q origin HEAD:Production && break; sleep 5; done
+      - name: Falhar se a voz falhou
+        if: steps.voz.outcome == 'failure'
+        run: exit 1
